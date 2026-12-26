@@ -128,6 +128,19 @@ describeAnswer(r); // "Answered by claude-haiku-5.5. The first choice was busy."
 
 `onSwitch` fires the moment the call moves on, before the next model is asked. It runs on your server, so to show the move while a person waits, your app has to send it to the browser; otherwise show `describeAnswer(r)` when the answer arrives. Pass `nameOf` to `describeAnswer` to use your own model names. A saved answer says it was saved.
 
+### What worked, what failed and why
+
+Lodestone counts this by default, in your `store`: for each model, how many attempts it answered, how many it did not and why, and the average time of its answers.
+
+```ts
+const report = await ai.usage();      // the last 7 days; ai.usage(14) for two weeks
+// { schema: 'lodestone-usage/1', models: [{ provider: 'openrouter', model: '...', answered: 40, failed: 3, why: { busy: 3 }, avgMs: 2100 }] }
+```
+
+Counts and times only, never a prompt, an answer or who asked, so it is safe to publish, for example on a route of your own that returns `await ai.usage()`. Nothing is sent anywhere: the figures stay in your store until you publish them. Private calls, rejected keys, missing credit and your account's own daily or minute limit are not counted, because they say nothing about a model.
+
+It costs one read and one write of the store on each call. `usage: false` switches it off. Without a `store` the figures live in memory and are lost when the process ends. With a plain get/set store, two calls finishing at the same moment can lose a count.
+
 ### Limiting what the platform spends
 
 ```ts

@@ -2,6 +2,10 @@
 
 Versions before 1.0 may change between minor releases; each change that could break a caller is marked **breaking**.
 
+## Unreleased
+
+- **Usage figures, on by default.** Lodestone now counts, for each model, what answered, what did not and why, in your `store`; `ai.usage()` returns it as `lodestone-usage/1`. Counts and times only. This adds one store read and write to each call; `usage: false` switches it off. TypeScript only for now.
+
 ## 0.10.0
 
 - **Say which model answered, and why it changed.** Answers now carry `passedOver` (what did not answer, and why) and, for OpenRouter's free router, `answeredBy` (the model it really used). `onSwitch` on a call fires before the next model is asked. `describeAnswer()` writes the line to show a person. Python: `passed_over`, `answered_by`, `on_switch`, `describe_answer()`.

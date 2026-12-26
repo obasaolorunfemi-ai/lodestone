@@ -14,6 +14,7 @@ import { rankModels, type QualityQuery, type Scorecard } from './scorecard.js';
 import type { Stats } from './stats.js';
 import type { RateLimiter } from './limiter.js';
 import { memoryStore } from './store.js';
+import { createUsage, type UsageReason, type UsageReport } from './usage.js';
 import type { ContentPart, KeyValueStore, Message, Provider, ProviderReply, Tier, Usage } from './types.js';
 import { sha256Hex } from './util.js';
 
@@ -115,6 +116,8 @@ export interface LodestoneConfig {
   spend?: SpendControl;
   /** Records every attempt so you can publish how each model does (stats.scorecard()). */
   stats?: Stats;
+  /** Counts what each model answered, what it did not and why, in `store`, for `usage()`. On by default: counts and times only, never a prompt, an answer or a caller. `false` switches it off (it costs one read and one write of the store per call). */
+  usage?: boolean;
   /** Gives each caller their own allowance, so one person cannot spend everyone's budget. A call names its caller with `caller`; a call without one is not limited, and neither is a call on the caller's own key. See limiter.ts. */
   rateLimit?: {
     limiter: RateLimiter;
@@ -210,6 +213,12 @@ type Outcome =
   | { kind: 'timeout' }
   | { kind: 'aborted' };
 
+/** Why an attempt that was made did not answer. */
+function reasonFor(out: { kind: 'fail'; status: number; unusable?: boolean } | { kind: 'timeout' } | { kind: 'aborted' }): SwitchReason {
+  if (out.kind !== 'fail') return 'slow';
+  return out.unusable ? 'bad_answer' : out.status === 429 ? 'busy' : out.status === 404 ? 'withdrawn' : out.status >= 500 ? 'unavailable' : 'refused';
+}
+
 const hasImage = (messages: Message[]) => messages.some((m) => Array.isArray(m.content) && m.content.some((p: ContentPart) => p.type === 'image'));
 
 export interface CheckResult {
@@ -240,6 +249,7 @@ export function createLodestone(config: LodestoneConfig = {}) {
   };
   const now = config.now ?? Date.now;
   const store = config.store ?? memoryStore();
+  const counter = config.usage === false ? null : createUsage(store, config.now);
   const fetchImpl = config.fetch ?? fetch;
   const catalog = createCatalog(store, fetchImpl, now);
   const policy = config.trust;
@@ -295,7 +305,15 @@ export function createLodestone(config: LodestoneConfig = {}) {
     return Number.isFinite(inP) && Number.isFinite(outP) ? usage.inputTokens * inP + usage.outputTokens * outP : undefined;
   }
 
+  /** What the models did, saved once the call is over, however it ended. */
   async function complete(opts: CompleteOptions): Promise<CompleteResult> {
+    try { return await run(opts); } finally { await counter?.flush(); }
+  }
+
+  /** What each model answered, what it did not and why, over the last `days` (7 by default, 14 at most). Safe to publish. */
+  const usage = (days?: number): Promise<UsageReport> => counter ? counter.report(days) : Promise.resolve({ schema: 'lodestone-usage/1', generatedAt: new Date(now()).toISOString(), days: days ?? 7, models: [] });
+
+  async function run(opts: CompleteOptions): Promise<CompleteResult> {
     // A limit a person asked for must be kept or refused, never quietly ignored.
     if (opts.spendCap) {
       const c = opts.spendCap;
@@ -422,10 +440,17 @@ export function createLodestone(config: LodestoneConfig = {}) {
       // A key or credit problem (401, 402, 403) says nothing about the model, so it is not counted against it.
       const credential = out.kind === 'fail' && [401, 402, 403].includes(out.status);
       // A call marked private can fail because few providers meet the rule: that says nothing about the model.
-      if (!credential && !strict) { config.stats?.record(event); await config.health?.record(provider.name, model, out.kind === 'ok'); }
+      if (!credential && !strict) {
+        config.stats?.record(event);
+        await config.health?.record(provider.name, model, out.kind === 'ok');
+        // A daily or minute limit belongs to the account, not to the model, so it is not held against it.
+        const account = out.kind === 'fail' && out.status === 429 && ['daily', 'minute'].includes(readRateLimit(out.body).kind);
+        // OpenRouter's free router picks the model: count the answer for the one it picked.
+        const counted = out.kind === 'ok' && model === ROUTER && out.reply.model ? out.reply.model : model;
+        if (!account) counter?.add(provider.name, counted, event.ms, out.kind === 'ok' ? undefined : reasonFor(out) as UsageReason);
+      }
       config.onAttempt?.(event);
-      if (out.kind === 'timeout') pass(provider, model, 'slow');
-      else if (out.kind === 'fail') pass(provider, model, out.unusable ? 'bad_answer' : out.status === 429 ? 'busy' : out.status === 404 ? 'withdrawn' : out.status >= 500 ? 'unavailable' : 'refused');
+      if (out.kind !== 'ok') pass(provider, model, reasonFor(out));
       last = out;
       return out;
     };
@@ -654,7 +679,7 @@ export function createLodestone(config: LodestoneConfig = {}) {
     return { schema: CANDIDATES_SCHEMA, source: 'lodestone', generatedAt: new Date(now()).toISOString(), models: [...byKey.values()] };
   }
 
-  return { complete, json, resolveModels, refreshCatalog, checkModels, candidates, peek };
+  return { complete, json, resolveModels, refreshCatalog, checkModels, candidates, peek, usage };
 }
 
 export type Lodestone = ReturnType<typeof createLodestone>;
