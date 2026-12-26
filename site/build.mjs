@@ -44,6 +44,7 @@ const PAGES = {
   providers: ['/providers/', 'Providers', 'How far each was checked'],
   runs: ['/where-it-runs/', 'Where it runs', 'Netlify, Workers, Base44, Vercel, Render'],
   runson: ['/runs-on-lodestone/', 'Runs on Lodestone', 'The tools that use it'],
+  models: ['/models/', 'Free Model Index', 'Which free models answer'],
   paper: ['/paper/', 'Technical paper', 'Design, security, evaluation, limits'],
   docs: ['/docs/', 'Docs', 'Stores, budgets, runtimes'],
   python: ['/docs/python/', 'Python port', 'Alpha, and what it lacks'],
@@ -56,13 +57,13 @@ const PAGES = {
 const MENU_GROUPS = [
   ['Start here', ['home', 'using']],
   ['How it works', ['lists', 'smarter', 'fails', 'limits']],
-  ['Proof', ['providers', 'runs', 'runson', 'paper']],
+  ['Proof', ['providers', 'runs', 'runson', 'models', 'paper']],
   ['Reference', ['docs', 'map', 'changelog', 'security']],
   ['Project', ['github', 'npm']],
 ];
 const FOOT_GROUPS = [
   ['Learn', ['using', 'lists', 'smarter', 'fails', 'limits']],
-  ['Proof', ['providers', 'runs', 'runson', 'paper']],
+  ['Proof', ['providers', 'runs', 'runson', 'models', 'paper']],
   ['Reference', ['docs', 'python', 'map', 'changelog', 'security']],
   ['Project', ['github', 'npm']],
 ];
@@ -516,7 +517,7 @@ for (const x of extras) {
   writeFileSync(join(out, x.path, 'index.html'), page({ path: x.path, title: x.title, desc: x.desc, body: x.body, crumbs: false, wide: x.wide, scripts: x.scripts, stacked: x.stacked }));
   pages.push({ loc: `/${x.path}/`, lastmod: date });
 }
-writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${SITE}${p.loc}</loc><lastmod>${p.lastmod}</lastmod></url>`).join('')}</urlset>\n`);
+writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${SITE}${p.loc}</loc><lastmod>${p.lastmod}</lastmod></url>`).join('')}<url><loc>${SITE}/models/</loc></url></urlset>\n`);
 
 // 7. Files for machines: security.txt (RFC 9116), and llms.txt / llms-full.txt for AI assistants that read the site.
 mkdirSync(join(out, '.well-known'), { recursive: true });
@@ -541,6 +542,7 @@ writeFileSync(join(out, 'llms.txt'), `# Lodestone
 - [Model lists](${SITE}/model-lists/): how a model list drops what is gone, stays short and admits only trusted models
 - [Where it runs](${SITE}/where-it-runs/): Netlify, Cloudflare Workers, Base44, Vercel and Render, and what has been verified on each
 - [Code map](${SITE}/code-map/): where each piece lives in src/
+- [Free Model Index](${SITE}/models/): which free models on OpenRouter answer reliably, tested three times a day
 
 ## Docs
 
