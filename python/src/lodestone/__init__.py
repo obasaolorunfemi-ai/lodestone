@@ -4,7 +4,7 @@ from .client import (DEFAULT_MODELS, DEFAULT_PAID_MODELS, AttemptEvent, Discover
                      try_parse_json)
 from .discover import Healed, heal_provider_models
 from .errors import FAILURE_KINDS, LodestoneError, ProviderError
-from .explain import explain
+from .explain import describe_answer, explain
 from .health import Health
 from .limiter import RateLimiter, RateLimitResult
 from .providers import (Anthropic, Mock, OpenAICompatible, OpenRouter, ProviderReply, ProviderRequest, cencori, cerebras, omniakey, groq, llmapi, mistral, normalize_anthropic,
@@ -19,7 +19,7 @@ create_lodestone = Lodestone
 
 __all__ = [
     "ROUTER", "pick_models", "DEFAULT_MODELS", "DEFAULT_PAID_MODELS", "AttemptEvent", "Fallback", "Lodestone", "create_lodestone", "OpenRouterConfig",
-    "Profile", "Result", "RouteStep", "Timing", "try_parse_json", "FAILURE_KINDS", "LodestoneError", "ProviderError", "explain", "Health", "RateLimiter",
+    "Profile", "Result", "RouteStep", "Timing", "try_parse_json", "FAILURE_KINDS", "LodestoneError", "ProviderError", "explain", "describe_answer", "Health", "RateLimiter",
     "RateLimitResult", "Anthropic", "Mock", "OpenAICompatible", "OpenRouter", "ProviderReply", "ProviderRequest", "cencori", "cerebras", "omniakey", "groq", "llmapi", "mistral",
     "ollama", "openai", "requesty", "RateLimitReading", "read_rate_limit", "SpendInfo", "SpendLimit", "MemoryStore", "UpstashStore", "DEFAULT_PUBLISHERS",
     "TrustPolicy", "vet", "Discover", "Healed", "heal_provider_models", "normalize_anthropic",

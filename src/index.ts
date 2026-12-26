@@ -1,8 +1,8 @@
 export { createLodestone } from './lodestone.js';
-export type { Lodestone, LodestoneConfig, CompleteOptions, CompleteResult, SafeParser, Profile, FallbackConfig, AttemptEvent, RouteStep, SpendControl, SpendInfo, SpendCap, SpendScope, CheckResult } from './lodestone.js';
+export type { Lodestone, LodestoneConfig, CompleteOptions, CompleteResult, SafeParser, Profile, FallbackConfig, AttemptEvent, RouteStep, SwitchEvent, SwitchReason, PassedOver, SpendControl, SpendInfo, SpendCap, SpendScope, CheckResult } from './lodestone.js';
 export { LodestoneError, ProviderError, messageFrom } from './errors.js';
 export type { FailureKind } from './errors.js';
-export { explain } from './explain.js';
+export { explain, describeAnswer } from './explain.js';
 export type { ExplainOptions } from './explain.js';
 export { readRateLimit } from './rateLimit.js';
 export type { RateLimitKind, RateLimitReading } from './rateLimit.js';

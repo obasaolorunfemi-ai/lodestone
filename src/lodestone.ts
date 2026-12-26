@@ -135,6 +135,15 @@ export interface LodestoneConfig {
   onAttempt?: (e: AttemptEvent) => void;
 }
 
+/** Why a model was passed over on the way to an answer. */
+export type SwitchReason = 'busy' | 'slow' | 'down' | 'withdrawn' | 'unavailable' | 'bad_answer' | 'limit' | 'refused';
+
+/** A model that was in line to answer and did not. */
+export interface PassedOver { provider: string; model: string; reason: SwitchReason }
+
+/** Told as Lodestone moves to another model: the one it is leaving, the one it is about to ask, and why. */
+export interface SwitchEvent { from: PassedOver; to: { provider: string; model: string } }
+
 /** One attempt in an explicit route: this provider, this model, this key. */
 export interface RouteStep {
   /** A name in `providers` (openrouter, anthropic, google by default). */
@@ -176,6 +185,8 @@ export interface CompleteOptions {
   spendCap?: SpendCap;
   /** Stops the call when the caller no longer wants the answer (the person left the page). */
   signal?: AbortSignal;
+  /** Called the moment this call moves to another model, before that model is asked, so an app can say so while the person waits. Never receives prompts or answers. An error thrown here is ignored. */
+  onSwitch?: (e: SwitchEvent) => void;
   /** Same key, same answer: the answer is saved and reused. Only for pure, repeatable tasks, and the key must stand for the whole input (use a hash of it). As a safeguard an answer is also tied to a fingerprint of the system prompt, messages and tier, so a key that is too coarse gives a miss, never another person's answer. Ignored when `private` is set. */
   cacheKey?: string;
   cacheTtlMs?: number;
@@ -187,6 +198,10 @@ export interface CompleteResult {
   model: string;
   usage?: Usage;
   cached?: boolean;
+  /** The models that were in line and did not answer, first choice first. Absent when the first choice answered. `describeAnswer()` turns it into a sentence for a person. */
+  passedOver?: PassedOver[];
+  /** The model that really answered, when the one asked for only picks another (OpenRouter's free router). Show this one if it is there. */
+  answeredBy?: string;
 }
 
 type Outcome =
@@ -310,7 +325,7 @@ export function createLodestone(config: LodestoneConfig = {}) {
       try {
         const hit = (await store.get(cacheSlot)) as (CompleteResult & { at: number; fp?: string }) | null;
         const mine = typeof hit?.text === 'string' && typeof hit.at === 'number' && hit.fp === fingerprint; // an answer for different input is a miss
-        if (mine && now() - hit!.at < cacheTtl && (!opts.accept || opts.accept(hit!.text))) return { text: hit!.text, provider: hit!.provider, model: hit!.model, cached: true };
+        if (mine && now() - hit!.at < cacheTtl && (!opts.accept || opts.accept(hit!.text))) return { text: hit!.text, provider: hit!.provider, model: hit!.model, cached: true, ...(typeof hit!.answeredBy === 'string' ? { answeredBy: hit!.answeredBy } : {}) };
       } catch { /* a store that cannot be read is a cache miss */ }
     }
 
@@ -340,6 +355,9 @@ export function createLodestone(config: LodestoneConfig = {}) {
     let authFailed = false;
     let needsCredit = false;
     let spendScope: SpendScope | null = null;
+    const passedOver: PassedOver[] = [];
+    let announced = 0;
+    const pass = (provider: Provider, model: string, reason: SwitchReason) => passedOver.push({ provider: provider.name, model, reason });
     const callerKey = Boolean(opts.apiKey);
 
     /** Drops the models the breaker has down, saying so. */
@@ -347,8 +365,10 @@ export function createLodestone(config: LodestoneConfig = {}) {
       if (!config.health) return list;
       const keep: string[] = [];
       for (const m of list) {
-        if (await config.health.shouldSkip(provider.name, m)) config.onAttempt?.({ provider: provider.name, model: m, phase, outcome: 'skipped', ms: 0 });
-        else keep.push(m);
+        if (await config.health.shouldSkip(provider.name, m)) {
+          if (keep.length === 0) pass(provider, m, 'down'); // ranked ahead of anything that will be asked
+          config.onAttempt?.({ provider: provider.name, model: m, phase, outcome: 'skipped', ms: 0 });
+        } else keep.push(m);
       }
       return keep;
     };
@@ -359,17 +379,22 @@ export function createLodestone(config: LodestoneConfig = {}) {
       // A caller's own key is their money. It is only counted when they set a cap of their own.
       if (callerKey && !(phase === 'paid' && opts.spendCap && config.spend)) return true;
       // A caller over their allowance (with 'free-only') costs the platform nothing.
-      if (throttled && !callerKey) { config.onAttempt?.({ provider: provider.name, model, phase, outcome: 'skipped', ms: 0 }); return false; }
+      if (throttled && !callerKey) { pass(provider, model, 'limit'); config.onAttempt?.({ provider: provider.name, model, phase, outcome: 'skipped', ms: 0 }); return false; }
       if (!config.spend) return true;
       const info: SpendInfo = { id: crypto.randomUUID(), provider: provider.name, model, phase, ...(opts.caller ? { caller: opts.caller } : {}), ...(callerKey ? { ownKey: true } : {}), ...(opts.spendCap ? { cap: opts.spendCap } : {}) };
       if (await config.spend.allow(info)) { held = info; return true; }
       spendScope = config.spend.refusal?.(info.id) ?? (callerKey ? 'own-key' : 'app');
+      pass(provider, model, 'limit');
       config.onAttempt?.({ provider: provider.name, model, phase, outcome: 'skipped', ms: 0 });
       return false;
     };
 
     const attempt = async (provider: Provider, apiKey: string, model: string, phase: AttemptEvent['phase'], ms: number): Promise<Outcome> => {
       attempted = true;
+      if (passedOver.length > announced) {
+        announced = passedOver.length;
+        try { opts.onSwitch?.({ from: passedOver[announced - 1], to: { provider: provider.name, model } }); } catch { /* a notice must never cost the answer */ }
+      }
       const at = now();
       let out: Outcome;
       try {
@@ -399,12 +424,15 @@ export function createLodestone(config: LodestoneConfig = {}) {
       // A call marked private can fail because few providers meet the rule: that says nothing about the model.
       if (!credential && !strict) { config.stats?.record(event); await config.health?.record(provider.name, model, out.kind === 'ok'); }
       config.onAttempt?.(event);
+      if (out.kind === 'timeout') pass(provider, model, 'slow');
+      else if (out.kind === 'fail') pass(provider, model, out.unusable ? 'bad_answer' : out.status === 429 ? 'busy' : out.status === 404 ? 'withdrawn' : out.status >= 500 ? 'unavailable' : 'refused');
       last = out;
       return out;
     };
 
     const finish = async (provider: Provider, model: string, reply: ProviderReply, phase?: 'paid' | 'fallback', free = false): Promise<CompleteResult> => {
-      const result: CompleteResult = { text: reply.text, provider: provider.name, model, usage: reply.usage };
+      const answeredBy = model === ROUTER && reply.model && reply.model !== ROUTER ? reply.model : undefined;
+      const result: CompleteResult = { text: reply.text, provider: provider.name, model, usage: reply.usage, ...(answeredBy ? { answeredBy } : {}) };
       if (phase && !free && config.spend && (!callerKey || (phase === 'paid' && opts.spendCap))) {
         const costUsd = reply.usage?.costUsd ?? (await estimateCost(model, reply.usage, provider));
         const hold = held as SpendInfo | null;
@@ -414,7 +442,8 @@ export function createLodestone(config: LodestoneConfig = {}) {
         try { await config.spend.record({ id, provider: provider.name, model, phase, usage: reply.usage, costUsd, ...(opts.caller ? { caller: opts.caller } : {}), ...(callerKey ? { ownKey: true } : {}), ...(opts.spendCap ? { cap: opts.spendCap } : {}) }); } catch { /* not counted */ }
       }
       if (cacheSlot) await store.set(cacheSlot, { ...result, at: now(), fp: fingerprint }, { ttlMs: cacheTtl }).catch(() => {});
-      return result;
+      // What was passed over belongs to this call only, so it is added after the answer is saved.
+      return passedOver.length ? { ...result, passedOver: [...passedOver] } : result;
     };
 
     // An explicit route: exactly the steps the caller named, in order.
@@ -605,7 +634,7 @@ export function createLodestone(config: LodestoneConfig = {}) {
   async function peek(cacheKey: string, ttlMs = 24 * 3_600_000): Promise<CompleteResult | null> {
     try {
       const hit = (await store.get(`lodestone:cache:${cacheKey}`)) as (CompleteResult & { at: number }) | null;
-      return hit?.text && now() - hit.at < ttlMs ? { text: hit.text, provider: hit.provider, model: hit.model, cached: true } : null;
+      return hit?.text && now() - hit.at < ttlMs ? { text: hit.text, provider: hit.provider, model: hit.model, cached: true, ...(typeof hit.answeredBy === 'string' ? { answeredBy: hit.answeredBy } : {}) } : null;
     } catch { return null; }
   }
 

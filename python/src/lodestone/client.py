@@ -106,6 +106,9 @@ class Result:
     cost_usd: Optional[float] = None
     cached: bool = False
     data: Any = None
+    # The models that were in line and did not answer, first choice first: {'provider', 'model', 'reason'}. Empty when the first choice answered.
+    passed_over: list = field(default_factory=list)
+    answered_by: Optional[str] = None  # the model that really answered, when the one asked for only picks another (OpenRouter's free router)
 
 
 @dataclass
@@ -163,7 +166,7 @@ class Lodestone:
         """Asks for an answer. Options: messages, system, task, tier, max_tokens, temperature, api_key (the caller's own OpenRouter key),
         accept (a check an answer must pass), private, caller, spend_cap ({'daily_usd', 'monthly_usd'}: a limit the person chose for themselves; on the
         app's money it can only lower their share, on their own key it is a cap on what that key spends; needs ``caller`` and a SpendLimit), cache_key,
-        cache_ttl_s, route."""
+        cache_ttl_s, route, on_switch (called with {'from', 'to'} the moment the call moves to another model, before that model is asked)."""
         cap = opts.get("spend_cap")
         if cap:  # a limit a person asked for must be kept or refused, never quietly ignored
             if not opts.get("caller"):
@@ -245,6 +248,8 @@ class _Call:
         self.rate_limited: Optional[_Out] = None
         self.auth_failed = self.needs_credit = False
         self.spend_scope: Optional[str] = None
+        self.passed_over: list[dict] = []
+        self.announced = 0
         self.throttled: Optional[float] = None
         self.held: Optional[SpendInfo] = None
         self.started = 0.0
@@ -256,12 +261,17 @@ class _Call:
         if self.ai.on_attempt:
             self.ai.on_attempt(AttemptEvent(provider.name, model, phase, outcome, status, ms))
 
+    def _pass(self, provider: Any, model: str, reason: str) -> None:
+        self.passed_over.append({"provider": provider.name, "model": model, "reason": reason})
+
     async def _healthy(self, provider: Any, models: list[str], phase: str) -> list[str]:
         if not self.ai.health:
             return models
         keep = []
         for m in models:
             if await self.ai.health.should_skip(provider.name, m):
+                if not keep:  # ranked ahead of anything that will be asked
+                    self._pass(provider, m, "down")
                 self._emit(provider, m, phase, "skipped")
             else:
                 keep.append(m)
@@ -274,6 +284,7 @@ class _Call:
         if self.caller_key and not (phase == "paid" and self.o.get("spend_cap") and self.ai.spend):
             return True
         if self.throttled is not None and not self.caller_key:  # a caller over their allowance (free-only) costs the platform nothing
+            self._pass(provider, model, "limit")
             self._emit(provider, model, phase, "skipped")
             return False
         if not self.ai.spend:
@@ -284,11 +295,20 @@ class _Call:
             return True
         refusal = getattr(self.ai.spend, "refusal", None)
         self.spend_scope = (refusal(info.id) if refusal else None) or ("own-key" if self.caller_key else "app")
+        self._pass(provider, model, "limit")
         self._emit(provider, model, phase, "skipped")
         return False
 
     async def _attempt(self, provider: Any, api_key: str, model: str, phase: str, ms: float) -> _Out:
         self.attempted = True
+        if len(self.passed_over) > self.announced:
+            self.announced = len(self.passed_over)
+            notify = self.o.get("on_switch")
+            if notify:
+                try:  # a notice must never cost the answer
+                    notify({"from": self.passed_over[-1], "to": {"provider": provider.name, "model": model}})
+                except Exception:
+                    pass
         t0 = self.ai.now()
         req = ProviderRequest(model=model, messages=self.messages, max_tokens=self.max_tokens, api_key=api_key, system=self.o.get("system"),
                               temperature=self.temperature, privacy="strict" if self.strict else None, timeout_s=ms / 1000)
@@ -317,6 +337,11 @@ class _Call:
             await self.ai.health.record(provider.name, model, ok)
         if self.ai.on_attempt:
             self.ai.on_attempt(event)
+        if out.kind == "timeout":
+            self._pass(provider, model, "slow")
+        elif out.kind == "fail":
+            self._pass(provider, model, "bad_answer" if out.unusable else "busy" if out.status == 429 else "withdrawn" if out.status == 404
+                       else "unavailable" if out.status >= 500 else "refused")
         self.last = out
         return out
 
@@ -332,6 +357,8 @@ class _Call:
 
     async def _finish(self, provider: Any, model: str, reply: ProviderReply, phase: Optional[str] = None, free: bool = False) -> Result:
         result = Result(reply.text, provider.name, model, reply.input_tokens, reply.output_tokens, reply.cost_usd)
+        if model == ROUTER and reply.model and reply.model != ROUTER:
+            result.answered_by = reply.model
         if phase and not free and self.ai.spend and (not self.caller_key or (phase == "paid" and self.o.get("spend_cap"))):
             h = self.held
             info = h if h and h.provider == provider.name and h.model == model else SpendInfo(
@@ -343,10 +370,11 @@ class _Call:
                 pass
         if self.cache_slot:
             try:
-                await self.ai.store.set(self.cache_slot, {"text": result.text, "provider": result.provider, "model": result.model, "at": time.time(), "fp": self.fp},
+                await self.ai.store.set(self.cache_slot, {"text": result.text, "provider": result.provider, "model": result.model, "answered_by": result.answered_by, "at": time.time(), "fp": self.fp},
                                         self.cache_ttl * 1000)
             except Exception:
                 pass
+        result.passed_over = list(self.passed_over)  # this call only, so added after the answer is saved
         return result
 
     async def _fallback_models(self, fb: Fallback) -> list[str]:
@@ -376,7 +404,7 @@ class _Call:
                 hit = await ai.store.get(self.cache_slot)
                 if (isinstance(hit, dict) and isinstance(hit.get("text"), str) and hit.get("fp") == self.fp and time.time() - hit.get("at", 0) < self.cache_ttl
                         and (not self.accept or self.accept(hit["text"]))):
-                    return Result(hit["text"], hit.get("provider", ""), hit.get("model", ""), cached=True)
+                    return Result(hit["text"], hit.get("provider", ""), hit.get("model", ""), cached=True, answered_by=hit.get("answered_by"))
             except Exception:  # a store that cannot be read is a cache miss
                 pass
 

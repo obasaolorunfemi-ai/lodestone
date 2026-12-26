@@ -30,6 +30,7 @@ class ProviderReply:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: Optional[float] = None
+    model: Optional[str] = None  # the model the service says answered, when it says
 
 
 # Python's default User-Agent ("Python-urllib/3.x") is refused (403) by providers behind Cloudflare, such as Groq, so every request names itself.
@@ -74,7 +75,8 @@ class OpenAICompatible:
         text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         u = data.get("usage") or {}
         cost = u.get("cost")
-        return ProviderReply(text, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), cost if isinstance(cost, (int, float)) else None)
+        said = data.get("model")
+        return ProviderReply(text, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), cost if isinstance(cost, (int, float)) else None, said if isinstance(said, str) and said else None)
 
 
 class OpenRouter(OpenAICompatible):

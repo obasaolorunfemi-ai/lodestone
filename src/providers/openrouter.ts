@@ -46,9 +46,10 @@ export function openrouter(opts: OpenRouterOptions = {}): Provider {
         signal: req.signal,
       });
       if (!res.ok) throw new ProviderError(res.status, await res.text());
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
+      const data = (await res.json()) as { model?: unknown; choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
       return {
         text: data.choices?.[0]?.message?.content ?? '',
+        ...(typeof data.model === 'string' && data.model ? { model: data.model } : {}),
         usage: data.usage ? { inputTokens: data.usage.prompt_tokens ?? 0, outputTokens: data.usage.completion_tokens ?? 0, ...(typeof data.usage.cost === 'number' ? { costUsd: data.usage.cost } : {}) } : undefined,
       };
     },
