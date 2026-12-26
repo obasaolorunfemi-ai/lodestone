@@ -22,6 +22,7 @@ export { mock } from './providers/mock.js';
 export type { Tier, Message, ContentPart, Provider, ProviderRequest, ProviderReply, KeyValueStore, AtomicStore, Usage } from './types.js';
 export { SCORECARD_SCHEMA, ScorecardError, parseScorecard, fetchScorecard, rankModels, scoreFor, baseModelId } from './scorecard.js';
 export type { Scorecard, ModelScore, QualityQuery, RankOptions, FetchScorecardOptions } from './scorecard.js';
+export type { UsageReport, UsageModel, UsageReason } from './usage.js';
 export { createStats } from './stats.js';
 export type { Stats, StatsOptions, StatsState } from './stats.js';
 export { CANDIDATES_SCHEMA } from './candidates.js';
