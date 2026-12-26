@@ -33,6 +33,8 @@ export interface ProviderRequest {
 export interface ProviderReply {
   text: string;
   usage?: Usage;
+  /** The model the service says answered, when it says. */
+  model?: string;
 }
 
 export interface Provider {

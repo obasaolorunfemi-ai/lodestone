@@ -1,4 +1,5 @@
 import { LodestoneError } from './errors.js';
+import type { CompleteResult, SwitchReason } from './lodestone.js';
 
 export interface ExplainOptions {
   /** What to call the product in messages. Default: "the app". */
@@ -64,4 +65,21 @@ export function explain(err: unknown, opts: ExplainOptions = {}): string {
     default:
       return 'Something went wrong talking to the AI provider. Try again in a moment.';
   }
+}
+
+const WHY: Record<SwitchReason, string> = {
+  busy: 'was busy', slow: 'was too slow', down: 'has been failing, so it was skipped', withdrawn: 'is no longer offered',
+  unavailable: 'was unavailable', bad_answer: 'gave an answer that could not be used', limit: 'was held back by the spending limit', refused: 'refused the request',
+};
+
+/** A plain line to show under an answer: which model wrote it, and why the first choice did not. Show it every time,
+ *  so people always know what answered. `nameOf` turns a model id into the name you show; by default the maker's
+ *  prefix and ":free" are taken off. */
+export function describeAnswer(result: Pick<CompleteResult, 'model' | 'answeredBy' | 'cached' | 'passedOver'>, opts: { nameOf?: (id: string) => string } = {}): string {
+  const nameOf = opts.nameOf ?? ((id: string) => id.slice(id.indexOf('/') + 1).replace(/:free$/, ''));
+  const id = result.answeredBy ?? result.model;
+  const name = id === 'openrouter/free' ? 'a free model chosen by OpenRouter' : nameOf(id);
+  if (result.cached) return `Saved answer, first written by ${name}.`;
+  const first = result.passedOver?.[0];
+  return first ? `Answered by ${name}. The first choice ${WHY[first.reason]}.` : `Answered by ${name}.`;
 }
