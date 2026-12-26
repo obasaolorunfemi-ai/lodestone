@@ -187,6 +187,7 @@ const DESC = {
   'json.ts': 'Strips code fences and parses; json() uses it to skip bad answers',
   'scorecard.ts': 'Reads model-scorecard/1 and orders models by it',
   'stats.ts': 'Live success rate and speed per model, as a scorecard',
+  'usage.ts': 'What each model answered, what it did not and why, counted in your store by default',
   'candidates.ts': 'model-candidates/1: the models in use, for an evaluator',
   'store.ts': 'A key-value store: memory by default, yours to share between functions',
   'spend.ts': 'createSpendLimit: a daily and monthly limit that takes a hold per attempt, so a burst cannot overshoot',
