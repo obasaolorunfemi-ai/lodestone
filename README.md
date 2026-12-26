@@ -112,6 +112,22 @@ const ai = createLodestone({ /* ... */, health });
 
 A model whose last three attempts (within ten minutes) all failed is skipped, so the next request goes straight to one that works. Every two minutes one attempt is let through to see whether it has recovered, and one success closes it again. A timeout, a rate limit, a server error and an unusable answer count as failures; a rejected key or missing credit (401, 402, 403) say nothing about the model and never do. If every free model looks down and a paid one can follow, the free ones are skipped entirely; if nothing can follow, they are still tried, because trying is better than not answering. `health.snapshot()` lists what it has seen, for a health page.
 
+### Saying which model answered
+
+Show people which model wrote their answer, every time, and why if it was not the first choice.
+
+```ts
+const r = await ai.complete({
+  prompt,
+  onSwitch: (e) => console.log(`Moving from ${e.from.model} to ${e.to.model}: ${e.from.reason}`),
+});
+describeAnswer(r); // "Answered by claude-haiku-5.5. The first choice was busy."
+```
+
+`r.model` and `r.provider` say what answered. `r.passedOver` lists the models that were in line and did not, first choice first, each with a reason: `busy`, `slow`, `down`, `withdrawn`, `unavailable`, `bad_answer`, `limit` or `refused`. It is absent when the first choice answered. When OpenRouter's free router is used, `r.answeredBy` names the model it really picked.
+
+`onSwitch` fires the moment the call moves on, before the next model is asked. It runs on your server, so to show the move while a person waits, your app has to send it to the browser; otherwise show `describeAnswer(r)` when the answer arrives. Pass `nameOf` to `describeAnswer` to use your own model names. A saved answer says it was saved.
+
 ### Limiting what the platform spends
 
 ```ts

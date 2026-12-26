@@ -2,6 +2,10 @@
 
 Versions before 1.0 may change between minor releases; each change that could break a caller is marked **breaking**.
 
+## Unreleased
+
+- **Say which model answered, and why it changed.** Answers now carry `passedOver` (what did not answer, and why) and, for OpenRouter's free router, `answeredBy` (the model it really used). `onSwitch` on a call fires before the next model is asked. `describeAnswer()` writes the line to show a person. Python: `passed_over`, `answered_by`, `on_switch`, `describe_answer()`.
+
 ## 0.9.1
 
 - **Fixed: a fallback provider's calls are counted at its own list's price.** Lodestone estimated a call's cost from OpenRouter's catalogue only, so a call on a fallback that does not report its cost (Cencori, Requesty and others) was counted at the flat hold ($0.01 by default), even when that provider's own model list has prices. A spend limit was therefore far stricter than needed for cheap calls (seen on 18 Nov 2026: one `gpt-4o-mini` call of 26 tokens counted as $0.01). It now uses the calling provider's own list when it has one; with no price, the hold still counts.

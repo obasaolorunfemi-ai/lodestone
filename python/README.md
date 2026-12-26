@@ -95,3 +95,12 @@ await ai.complete("...", caller=user_id, api_key=their_key, spend_cap={"daily_us
 ```
 
 Over a share, the call raises ``LodestoneError`` with kind ``"budget"`` and ``detail["scope"]`` of ``"caller"``, ``"app"`` or ``"own-key"``. A caller's own key is neither counted nor limited unless ``spend_cap`` is passed. Set the limit on the key at the provider too: that is the one that really holds, and the count here is best-effort. See the main README for the full explanation.
+
+## Saying which model answered
+
+```python
+r = await ai.complete("...", on_switch=lambda e: print(e["from"]["model"], "to", e["to"]["model"]))
+describe_answer(r)  # "Answered by claude-haiku-5.5. The first choice was busy."
+```
+
+`r.passed_over` lists the models that did not answer and why, and `r.answered_by` names the model OpenRouter's free router picked. See the main README.

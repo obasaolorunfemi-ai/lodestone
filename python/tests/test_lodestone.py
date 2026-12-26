@@ -6,7 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-from lodestone import (Discover, Fallback, Health, Lodestone, LodestoneError, MemoryStore, Mock, OpenAICompatible, OpenRouterConfig, ProviderError, ProviderReply,
+from lodestone import (Discover, describe_answer, Fallback, Health, Lodestone, LodestoneError, MemoryStore, Mock, OpenAICompatible, OpenRouterConfig, ProviderError, ProviderReply,
                        RateLimiter, SpendInfo, SpendLimit, Timing, TrustPolicy, UpstashStore, explain, heal_provider_models, normalize_anthropic, pick_models, read_rate_limit, try_parse_json, vet)
 
 FREE = ["free-a:free", "free-b:free", "openrouter/free"]
@@ -623,3 +623,47 @@ class NoCreditLeft(unittest.IsolatedAsyncioTestCase):
     async def test_another_403_stays_other_and_the_person_gets_a_credit_sentence(self):
         self.assertEqual((await self._run(403, "only available on agentic harnesses")).kind, "other")
         self.assertIn("no credit", explain(await self._run(403, "Credit balance exhausted")).lower())
+
+
+class SayingWhichModelAnswered(unittest.IsolatedAsyncioTestCase):
+    async def test_nothing_is_said_about_a_switch_when_the_first_choice_answers(self):
+        seen = []
+        r = await make(Mock("ok")).complete("x", on_switch=seen.append)
+        self.assertEqual((r.passed_over, seen, describe_answer(r)), ([], [], "Answered by free-a."))
+
+    async def test_the_switch_is_reported_before_the_next_model_is_asked_and_on_the_answer(self):
+        order = []
+
+        def reply(req):
+            order.append("ask " + req.model)
+            return fail(429) if req.model == "free-a:free" else "ok"
+
+        r = await make(Mock(reply)).complete("x", on_switch=lambda e: order.append(f"switch {e['from']['model']} to {e['to']['model']}: {e['from']['reason']}"))
+        self.assertEqual(order, ["ask free-a:free", "switch free-a:free to free-b:free: busy", "ask free-b:free"])
+        self.assertEqual(describe_answer(r), "Answered by free-b. The first choice was busy.")
+
+    async def test_a_notice_that_raises_does_not_cost_the_answer(self):
+        def boom(_e):
+            raise RuntimeError("no")
+
+        r = await make(Mock(lambda req: fail(503) if req.model == "free-a:free" else "ok")).complete("x", on_switch=boom)
+        self.assertEqual((r.text, r.passed_over[0]["reason"]), ("ok", "unavailable"))
+
+    async def test_the_free_router_names_the_model_it_used(self):
+        ai = make(Mock(lambda req: ProviderReply("hi", model="acme/surprise:free") if req.model == "openrouter/free" else fail(503)))
+        r = await ai.complete("x")
+        self.assertEqual((r.model, r.answered_by), ("openrouter/free", "acme/surprise:free"))
+        self.assertTrue(describe_answer(r).startswith("Answered by surprise."))
+
+    async def test_a_saved_answer_says_it_was_saved_and_carries_no_old_switch(self):
+        calls = []
+
+        def reply(req):
+            calls.append(1)
+            return fail(503) if len(calls) == 1 else "ok"
+
+        ai = make(Mock(reply))
+        await ai.complete("x", cache_key="k")
+        again = await ai.complete("x", cache_key="k")
+        self.assertEqual((again.cached, again.passed_over), (True, []))
+        self.assertEqual(describe_answer(again), "Saved answer, first written by free-b.")

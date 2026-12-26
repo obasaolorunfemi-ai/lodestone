@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .errors import LodestoneError
 
@@ -61,3 +61,22 @@ def explain(err: Any, product: str = "the app", settings_hint: Optional[str] = N
     if kind == "not_configured":
         return f"{product}'s AI isn't set up yet."
     return generic
+
+
+_WHY = {
+    "busy": "was busy", "slow": "was too slow", "down": "has been failing, so it was skipped", "withdrawn": "is no longer offered",
+    "unavailable": "was unavailable", "bad_answer": "gave an answer that could not be used", "limit": "was held back by the spending limit", "refused": "refused the request",
+}
+
+
+def describe_answer(result: Any, name_of: Optional[Callable[[str], str]] = None) -> str:
+    """A plain line to show under an answer: which model wrote it, and why the first choice did not. Show it every time, so people always
+    know what answered. ``name_of`` turns a model id into the name you show; by default the maker's prefix and ":free" are taken off."""
+    shorten = name_of or (lambda i: i[i.find("/") + 1:].removesuffix(":free"))
+    mid = result.answered_by or result.model
+    name = "a free model chosen by OpenRouter" if mid == "openrouter/free" else shorten(mid)
+    if result.cached:
+        return f"Saved answer, first written by {name}."
+    if result.passed_over:
+        return f"Answered by {name}. The first choice {_WHY[result.passed_over[0]['reason']]}."
+    return f"Answered by {name}."
