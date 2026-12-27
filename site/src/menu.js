@@ -6,6 +6,9 @@
   if (!btn || !nav) return;
   const set = (open) => {
     nav.classList.toggle('open', open);
+    // the sheet fills what is left of the screen under the bar, and the page behind stays put
+    document.documentElement.classList.toggle('menu-open', open);
+    nav.style.height = open ? `${innerHeight - btn.closest('.sitebar').getBoundingClientRect().bottom}px` : '';
     btn.setAttribute('aria-expanded', String(open));
     btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   };
