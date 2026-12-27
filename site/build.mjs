@@ -54,12 +54,14 @@ const PAGES = {
   github: [GH_URL, 'GitHub', 'Source and issues'],
   npm: ['https://www.npmjs.com/package/@extrafemi-ai/lodestone', 'npm', '@extrafemi-ai/lodestone'],
 };
-const MENU_GROUPS = [
-  ['Start here', ['home', 'using']],
-  ['How it works', ['lists', 'smarter', 'fails', 'limits']],
-  ['Proof', ['providers', 'runs', 'runson', 'models', 'paper']],
+/** The menu's categories, as on extrafemi.com. The index at /models is published by its own repository, so its pages are listed here by address. */
+const INDEX_REPO = 'https://github.com/obasaolorunfemi-ai/free-model-index';
+const MENU_CATS = [
+  ['How it works', ['using', 'lists', 'smarter', 'fails', 'limits']],
+  ['Proof', ['providers', 'runs', 'runson', 'paper']],
+  ['Free Model Index', [['/models/', 'Dashboard', 'Which free models answer'], ['/models/changes', 'Changes', 'Models that appeared and left'], [`${INDEX_REPO}/blob/main/METHODOLOGY.md`, 'How the tests work', 'What counts as a usable answer'], [`${INDEX_REPO}/tree/data`, 'Raw records', 'Every test, to download']]],
   ['Reference', ['docs', 'map', 'changelog', 'security']],
-  ['Project', ['github', 'npm']],
+  ['Project', ['github', 'npm', ['https://naija-eval.extrafemi.com/', 'Naija Eval', 'N-ATLaS tested in the open'], ['https://labs.extrafemi.com/', 'Extrafemi Labs', 'The studio that builds these']]],
 ];
 const FOOT_GROUPS = [
   ['Learn', ['using', 'lists', 'smarter', 'fails', 'limits']],
@@ -69,12 +71,15 @@ const FOOT_GROUPS = [
 ];
 const SECTIONS = [['for', 'Who for'], ['problem', 'Problem'], ['watch', 'Watch a call'], ['measured', 'Measured'], ['weather', 'Weather']];
 const isHere = (href, path) => (href === '/' ? path === '' : href.startsWith('/') && (path === href.slice(1, -1) || (href === '/docs/' && path.startsWith('docs'))));
-/** The menu, the same on every page: the site's pages in groups, then the sections of the home page. On the home page a section link is an in-page anchor; elsewhere it points at the home page. Weather stays hidden until the home page has counts to show. */
+/** The menu, the same on every page: Home, then categories that each open their pages, then the sections of the home page. On the home page a section link is an in-page anchor; elsewhere it points at the home page. Weather stays hidden until the home page has counts to show. */
 const navHtml = (path) => {
   const home = path === '';
-  const group = ([title, keys]) => `<div class="menu-group"><span class="tag">${title}</span>${keys.map((k) => { const [h, t, d] = PAGES[k]; return `<a href="${h}"${isHere(h, path) ? ' aria-current="page"' : ''}><span class="t">${t}</span><span class="d">${d}</span></a>`; }).join('')}</div>`;
+  const current = (h) => (isHere(h, path) ? ' aria-current="page"' : '');
+  const item = (entry) => { const [h, t, d] = typeof entry === 'string' ? PAGES[entry] : entry; return `<a href="${h}"${current(h)}><span class="t">${t}</span><span class="d">${d}</span></a>`; };
+  const cat = (title, links, open) => `<details name="cat"${open ? ' open' : ''}><summary class="cat">${title}</summary><div class="cat-list">${links}</div></details>`;
   const sections = SECTIONS.map(([id, t]) => `<a href="${home ? '' : '/'}#${id}"${id === 'weather' ? ' id="nav-weather" hidden' : ''}><span class="t">${t}</span></a>`).join('');
-  return MENU_GROUPS.map(group).join('') + `<div class="menu-group"><span class="tag">On the home page</span>${sections}</div>`;
+  const groups = MENU_CATS.map(([title, entries]) => cat(title, entries.map(item).join(''), entries.some((e) => isHere(typeof e === 'string' ? PAGES[e][0] : e[0], path)))).join('');
+  return `<div class="menu-cats"><a class="cat" href="/"${current('/')}>Home</a>${groups}${cat('On the home page', sections, false)}</div>`;
 };
 
 /** A logo from the Simple Icons set (CC0), drawn inline in the text colour so it follows the light and dark theme. The marks are their owners' trademarks, shown to say what Lodestone can call and where it runs. */
