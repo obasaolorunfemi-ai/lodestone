@@ -681,3 +681,12 @@ html.menu-open { overflow: hidden; }
 }
 /* Without scripts the categories sit under the bar, so the bar must not stick over the page. */
 html:not(.js) .sitebar { position: static; }
+
+/* The two figures on an iPad, held either way: side by side, each figure above its sentence, so both start on the same line. */
+@media (min-width: 600px) and (max-width: 1220px), (min-width: 600px) and (hover: none) and (pointer: coarse) {
+  .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .callout { grid-template-columns: minmax(0, 1fr); align-content: start; align-items: start; gap: clamp(14px, 2vw, 22px); padding-block: clamp(24px, 3.5vw, 40px); }
+  .callout + .callout { border-top: 0; border-left: 1px solid var(--rule); padding-left: clamp(20px, 3vw, 40px); }
+  .callout .big { font-size: clamp(3.25rem, 7.5vw, 5.5rem); }
+  .callout p { max-width: none; font-size: 1.0625rem; }
+}
